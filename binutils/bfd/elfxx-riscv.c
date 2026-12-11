@@ -1383,6 +1383,8 @@ static struct riscv_supported_ext riscv_supported_vendor_x_ext[] =
   {"xtheadsync",	ISA_SPEC_CLASS_DRAFT,	1, 0, 0 },
   {"xtheadvector",	ISA_SPEC_CLASS_DRAFT,	1, 0, 0 },
   {"xtheadzvamo",	ISA_SPEC_CLASS_DRAFT,	1, 0, 0 },
+  {"xcheck", ISA_SPEC_CLASS_DRAFT, 1, 0, 0}, //my
+  {"xkgost", ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
   {"xventanacondops",	ISA_SPEC_CLASS_DRAFT,	1, 0, 0 },
   {"xsfvcp",		ISA_SPEC_CLASS_DRAFT,	1, 0, 0},
   {NULL, 0, 0, 0, 0}
@@ -2572,6 +2574,10 @@ riscv_multi_subset_supports (riscv_parse_subset_t *rps,
       return riscv_subset_supports (rps, "svinval");
     case INSN_CLASS_H:
       return riscv_subset_supports (rps, "h");
+    case INSN_CLASS_XCHECK: //my
+      return riscv_subset_supports (rps, "xcheck");
+    case INSN_CLASS_XKGOST:
+      return riscv_subset_supports (rps, "xkgost");
     case INSN_CLASS_XCVMAC:
       return riscv_subset_supports (rps, "xcvmac");
     case INSN_CLASS_XCVALU:
@@ -2824,6 +2830,10 @@ riscv_multi_subset_supports_ext (riscv_parse_subset_t *rps,
       return "svinval";
     case INSN_CLASS_H:
       return _("h");
+    case INSN_CLASS_XCHECK:
+      return _("xcheck"); //my
+    case INSN_CLASS_XKGOST:
+      return _("xkgost");
     case INSN_CLASS_XCVMAC:
       return "xcvmac";
     case INSN_CLASS_XCVALU:

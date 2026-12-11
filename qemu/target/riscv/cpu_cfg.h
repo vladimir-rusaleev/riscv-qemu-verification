@@ -134,6 +134,9 @@ struct RISCVCPUConfig {
     bool ext_xtheadsync;
     bool ext_XVentanaCondOps;
 
+    bool ext_xcheck; //my
+    bool ext_xkgost;
+
     uint32_t pmu_mask;
     char *priv_spec;
     char *user_spec;

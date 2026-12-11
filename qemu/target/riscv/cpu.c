@@ -1391,6 +1391,9 @@ const RISCVCPUMultiExtConfig riscv_cpu_vendor_exts[] = {
     MULTI_EXT_CFG_BOOL("xtheadsync", ext_xtheadsync, false),
     MULTI_EXT_CFG_BOOL("xventanacondops", ext_XVentanaCondOps, false),
 
+    MULTI_EXT_CFG_BOOL("xcheck", ext_xcheck, false), //my
+    MULTI_EXT_CFG_BOOL("xkgost", ext_xkgost, false),
+
     DEFINE_PROP_END_OF_LIST(),
 };
 

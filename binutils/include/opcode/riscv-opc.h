@@ -3044,6 +3044,14 @@
 #define MASK_SBG64LIN1  0xfe00707f
 #define MATCH_SBG64LIN2 0x2600402b
 #define MASK_SBG64LIN2  0xfe00707f
+#define MATCH_KUZN64DSX 0x0600402b
+#define MASK_KUZN64DSX  0xfe00707f
+#define MATCH_KUZN64EL 0x4e00402b
+#define MASK_KUZN64EL  0xfe00707f
+#define MATCH_KUZN64DL 0x4800402b
+#define MASK_KUZN64DL  0xfe00707f
+#define MATCH_MAGMA64  0x5000402b
+#define MASK_MAGMA64   0xfe00707f
 /* Unprivileged Counter/Timers CSR addresses.  */
 #define CSR_CYCLE 0xc00
 #define CSR_TIME 0xc01

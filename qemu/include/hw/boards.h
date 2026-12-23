@@ -244,6 +244,7 @@ struct MachineClass {
     void (*reset)(MachineState *state, ShutdownCause reason);
     void (*wakeup)(MachineState *state);
     int (*kvm_type)(MachineState *machine, const char *arg);
+    void (*apply_file_config)(MachineState *machine, Error **errp);
 
     BlockInterfaceType block_default_type;
     int units_per_default_bus;

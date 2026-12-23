@@ -53,6 +53,9 @@
 #include "hw/display/ramfb.h"
 #include "hw/acpi/aml-build.h"
 #include "qapi/qapi-visit-common.h"
+#include "qapi/qmp/qdict.h"
+#include "qapi/qmp/qnum.h"
+#include "qom/qom-qobject.h"
 
 /*
  * The virt machine physical address space used by some of the devices
@@ -1689,6 +1692,191 @@ static void virt_machine_device_plug_cb(HotplugHandler *hotplug_dev,
     }
 }
 
+typedef struct VirtXmlParseState {
+    bool seen_virt;
+    uint64_t ram_mib;
+    bool extensions_specified;
+    uint64_t enabled_extensions;
+} VirtXmlParseState;
+
+static GlobalProperty virt_xml_cpu_extensions[] = {
+    { .property = "m" },
+};
+
+static bool virt_xml_parse_extensions(const gchar *value,
+                                      VirtXmlParseState *parsed,
+                                      GError **err)
+{
+    g_auto(GStrv) names = NULL;
+
+    if (!value) {
+        return true;
+    }
+
+    parsed->extensions_specified = true;
+
+    if (*value == '\0') {
+        return true;
+    }
+
+    names = g_strsplit(value, ",", -1);
+    for (size_t i = 0; names[i]; i++) {
+        const gchar *name = g_strstrip(names[i]);
+        size_t index = 0;
+        uint64_t bit;
+
+        while (index < G_N_ELEMENTS(virt_xml_cpu_extensions) &&
+               strcmp(name, virt_xml_cpu_extensions[index].property) != 0) {
+            index++;
+        }
+
+        if (index == G_N_ELEMENTS(virt_xml_cpu_extensions)) {
+            g_set_error(err, G_MARKUP_ERROR, G_MARKUP_ERROR_INVALID_CONTENT,
+                        "Unsupported extension '%s' in enable-extensions",
+                        name);
+            return false;
+        }
+
+        bit = UINT64_C(1) << index;
+        if (parsed->enabled_extensions & bit) {
+            g_set_error(err, G_MARKUP_ERROR, G_MARKUP_ERROR_INVALID_CONTENT,
+                        "Duplicate extension '%s' in enable-extensions",
+                        name);
+            return false;
+        }
+
+        parsed->enabled_extensions |= bit;
+    }
+
+    return true;
+}
+
+static void virt_xml_start_element(GMarkupParseContext *context,
+                                   const gchar *name,
+                                   const gchar **attribute_names,
+                                   const gchar **attribute_values,
+                                   gpointer opaque, GError **err)
+{
+    VirtXmlParseState *parsed = opaque;
+    const gchar *ram_mib;
+    const gchar *extensions = NULL;
+
+    if (parsed->seen_virt || strcmp(name, "virt") != 0) {
+        g_set_error_literal(err, G_MARKUP_ERROR, G_MARKUP_ERROR_INVALID_CONTENT,
+                            "Expected a single <virt> element");
+        return;
+    }
+
+    if (!g_markup_collect_attributes(
+            name, attribute_names, attribute_values, err,
+            G_MARKUP_COLLECT_STRING, "ram-mib", &ram_mib,
+            G_MARKUP_COLLECT_STRING | G_MARKUP_COLLECT_OPTIONAL,
+            "enable-extensions", &extensions,
+            G_MARKUP_COLLECT_INVALID)) {
+        return;
+    }
+
+    if (!g_ascii_string_to_unsigned(ram_mib, 10, 1, UINT64_MAX >> 20,
+                                    &parsed->ram_mib, err)) {
+        return;
+    }
+
+    if (!virt_xml_parse_extensions(extensions, parsed, err)) {
+        return;
+    }
+
+    parsed->seen_virt = true;
+}
+
+static void virt_set_config_file(Object *obj, const char *value, Error **errp)
+{
+    static const GMarkupParser parser = {
+        .start_element = virt_xml_start_element,
+    };
+    RISCVVirtState *s = RISCV_VIRT_MACHINE(obj);
+    VirtXmlParseState parsed = { 0 };
+    g_autofree gchar *contents = NULL;
+    g_autoptr(GError) err = NULL;
+    GMarkupParseContext *context;
+    gsize length;
+    bool ok;
+
+    if (!g_file_get_contents(value, &contents, &length, &err)) {
+        error_setg(errp, "Cannot read virt config '%s': %s", value, err->message);
+        return;
+    }
+
+    context = g_markup_parse_context_new(&parser, 0, &parsed, NULL);
+    ok = g_markup_parse_context_parse(context, contents, length, &err) &&
+         g_markup_parse_context_end_parse(context, &err);
+    g_markup_parse_context_free(context);
+
+    if (!ok) {
+        error_setg(errp, "Invalid virt config '%s': %s", value, err->message);
+        return;
+    }
+
+    if (!parsed.seen_virt) {
+        error_setg(errp, "Invalid virt config '%s': missing <virt>", value);
+        return;
+    }
+
+    s->xml_config = (VirtXmlConfig) {
+        .loaded = true,
+        .ram_size = parsed.ram_mib << 20,
+        .extensions_specified = parsed.extensions_specified,
+        .enabled_extensions = parsed.enabled_extensions,
+    };
+}
+
+static void virt_apply_file_config(MachineState *machine, Error **errp)
+{
+    RISCVVirtState *s = RISCV_VIRT_MACHINE(machine);
+    static GlobalProperty cpu_prerequisites[] = {
+        { .property = "g",     .value = "off" },
+        { .property = "zmmul", .value = "off" },
+    };
+    QDict *memory;
+    bool ok;
+
+    if (!s->xml_config.loaded) {
+        return;
+    }
+
+    if (machine->memdev) {
+        error_setg(errp,
+                   "virt config-file RAM size cannot be used with memory-backend");
+        return;
+    }
+
+    memory = qdict_new();
+    qdict_put(memory, "size", qnum_from_uint(s->xml_config.ram_size));
+    ok = object_property_set_qobject(OBJECT(machine), "memory",
+                                     QOBJECT(memory), errp);
+    qobject_unref(memory);
+    if (!ok) {
+        return;
+    }
+
+    if (!s->xml_config.extensions_specified) {
+        return;
+    }
+
+    for (size_t i = 0; i < G_N_ELEMENTS(cpu_prerequisites); i++) {
+        cpu_prerequisites[i].driver = machine->cpu_type;
+        qdev_prop_register_global(&cpu_prerequisites[i]);
+    }
+
+    for (size_t i = 0; i < G_N_ELEMENTS(virt_xml_cpu_extensions); i++) {
+        GlobalProperty *prop = &virt_xml_cpu_extensions[i];
+        uint64_t bit = UINT64_C(1) << i;
+
+        prop->driver = machine->cpu_type;
+        prop->value = (s->xml_config.enabled_extensions & bit) ? "on" : "off";
+        qdev_prop_register_global(prop);
+    }
+}
+
 static void virt_machine_class_init(ObjectClass *oc, void *data)
 {
     char str[128];
@@ -1697,6 +1885,7 @@ static void virt_machine_class_init(ObjectClass *oc, void *data)
 
     mc->desc = "RISC-V VirtIO board";
     mc->init = virt_machine_init;
+    mc->apply_file_config = virt_apply_file_config;
     mc->max_cpus = VIRT_CPUS_MAX;
     mc->default_cpu_type = TYPE_RISCV_CPU_BASE;
     mc->pci_allow_0_address = true;
@@ -1743,6 +1932,8 @@ static void virt_machine_class_init(ObjectClass *oc, void *data)
                               NULL, NULL);
     object_class_property_set_description(oc, "acpi",
                                           "Enable ACPI");
+    object_class_property_add_str(oc, "config-file", NULL,
+                              virt_set_config_file);
 }
 
 static const TypeInfo virt_machine_typeinfo = {

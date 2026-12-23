@@ -3748,6 +3748,9 @@ void qemu_init(int argc, char **argv)
     /* NB: for machine none cpu_type could STILL be NULL here! */
 
     qemu_resolve_machine_memdev();
+    if (machine_class->apply_file_config) {
+        machine_class->apply_file_config(current_machine, &error_fatal);
+    }
     parse_numa_opts(current_machine);
 
     if (vmstate_dump_file) {

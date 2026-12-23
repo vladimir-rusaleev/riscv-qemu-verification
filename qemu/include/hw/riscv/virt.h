@@ -29,6 +29,13 @@
 #define VIRT_SOCKETS_MAX_BITS          2
 #define VIRT_SOCKETS_MAX               (1 << VIRT_SOCKETS_MAX_BITS)
 
+typedef struct VirtXmlConfig {
+    bool loaded;
+    uint64_t ram_size;
+    bool extensions_specified;
+    uint64_t enabled_extensions;
+} VirtXmlConfig;
+
 #define TYPE_RISCV_VIRT_MACHINE MACHINE_TYPE_NAME("virt")
 typedef struct RISCVVirtState RISCVVirtState;
 DECLARE_INSTANCE_CHECKER(RISCVVirtState, RISCV_VIRT_MACHINE,
@@ -60,6 +67,8 @@ struct RISCVVirtState {
     char *oem_table_id;
     OnOffAuto acpi;
     const MemMapEntry *memmap;
+
+     VirtXmlConfig xml_config;
 };
 
 enum {

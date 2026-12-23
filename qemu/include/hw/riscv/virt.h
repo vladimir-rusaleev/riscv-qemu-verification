@@ -29,11 +29,18 @@
 #define VIRT_SOCKETS_MAX_BITS          2
 #define VIRT_SOCKETS_MAX               (1 << VIRT_SOCKETS_MAX_BITS)
 
+typedef enum VirtXmlPrivilegeModes {
+    VIRT_XML_PRIV_DEFAULT = 0,
+    VIRT_XML_PRIV_M,
+    VIRT_XML_PRIV_MU,
+} VirtXmlPrivilegeModes;
+
 typedef struct VirtXmlConfig {
     bool loaded;
     uint64_t ram_size;
     bool extensions_specified;
     uint64_t enabled_extensions;
+    VirtXmlPrivilegeModes privilege_modes;
 } VirtXmlConfig;
 
 #define TYPE_RISCV_VIRT_MACHINE MACHINE_TYPE_NAME("virt")

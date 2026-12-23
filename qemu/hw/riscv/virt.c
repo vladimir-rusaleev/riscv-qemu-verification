@@ -1697,6 +1697,7 @@ typedef struct VirtXmlParseState {
     uint64_t ram_mib;
     bool extensions_specified;
     uint64_t enabled_extensions;
+    VirtXmlPrivilegeModes privilege_modes;
 } VirtXmlParseState;
 
 static GlobalProperty virt_xml_cpu_extensions[] = {
@@ -1751,6 +1752,30 @@ static bool virt_xml_parse_extensions(const gchar *value,
     return true;
 }
 
+static bool virt_xml_parse_privilege_modes(const gchar *value,
+                                           VirtXmlParseState *parsed,
+                                           GError **err)
+{
+    if (!value) {
+        return true;
+    }
+
+    if (strcmp(value, "m") == 0) {
+        parsed->privilege_modes = VIRT_XML_PRIV_M;
+        return true;
+    }
+
+    if (strcmp(value, "m,u") == 0) {
+        parsed->privilege_modes = VIRT_XML_PRIV_MU;
+        return true;
+    }
+
+    g_set_error(err, G_MARKUP_ERROR, G_MARKUP_ERROR_INVALID_CONTENT,
+                "Invalid privilege-modes '%s': expected 'm' or 'm,u'",
+                value);
+    return false;
+}
+
 static void virt_xml_start_element(GMarkupParseContext *context,
                                    const gchar *name,
                                    const gchar **attribute_names,
@@ -1760,6 +1785,7 @@ static void virt_xml_start_element(GMarkupParseContext *context,
     VirtXmlParseState *parsed = opaque;
     const gchar *ram_mib;
     const gchar *extensions = NULL;
+    const gchar *privilege_modes = NULL;
 
     if (parsed->seen_virt || strcmp(name, "virt") != 0) {
         g_set_error_literal(err, G_MARKUP_ERROR, G_MARKUP_ERROR_INVALID_CONTENT,
@@ -1772,6 +1798,8 @@ static void virt_xml_start_element(GMarkupParseContext *context,
             G_MARKUP_COLLECT_STRING, "ram-mib", &ram_mib,
             G_MARKUP_COLLECT_STRING | G_MARKUP_COLLECT_OPTIONAL,
             "enable-extensions", &extensions,
+            G_MARKUP_COLLECT_STRING | G_MARKUP_COLLECT_OPTIONAL,
+            "privilege-modes", &privilege_modes,
             G_MARKUP_COLLECT_INVALID)) {
         return;
     }
@@ -1781,7 +1809,8 @@ static void virt_xml_start_element(GMarkupParseContext *context,
         return;
     }
 
-    if (!virt_xml_parse_extensions(extensions, parsed, err)) {
+    if (!virt_xml_parse_extensions(extensions, parsed, err) ||
+        !virt_xml_parse_privilege_modes(privilege_modes, parsed, err)) {
         return;
     }
 
@@ -1826,7 +1855,29 @@ static void virt_set_config_file(Object *obj, const char *value, Error **errp)
         .ram_size = parsed.ram_mib << 20,
         .extensions_specified = parsed.extensions_specified,
         .enabled_extensions = parsed.enabled_extensions,
+        .privilege_modes = parsed.privilege_modes,
     };
+}
+
+static void virt_apply_privilege_modes(MachineState *machine,
+                                       VirtXmlPrivilegeModes modes)
+{
+    static GlobalProperty props[] = {
+        { .property = "h", .value = "off" },
+        { .property = "s", .value = "off" },
+        { .property = "u" },
+    };
+
+    if (modes == VIRT_XML_PRIV_DEFAULT) {
+        return;
+    }
+
+    props[2].value = modes == VIRT_XML_PRIV_MU ? "on" : "off";
+
+    for (size_t i = 0; i < G_N_ELEMENTS(props); i++) {
+        props[i].driver = machine->cpu_type;
+        qdev_prop_register_global(&props[i]);
+    }
 }
 
 static void virt_apply_file_config(MachineState *machine, Error **errp)
@@ -1857,6 +1908,8 @@ static void virt_apply_file_config(MachineState *machine, Error **errp)
     if (!ok) {
         return;
     }
+
+    virt_apply_privilege_modes(machine, s->xml_config.privilege_modes);
 
     if (!s->xml_config.extensions_specified) {
         return;

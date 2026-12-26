@@ -543,3 +543,92 @@ target_ulong helper_hyp_hlvx_wu(CPURISCVState *env, target_ulong addr)
 }
 
 #endif /* !CONFIG_USER_ONLY */
+
+void HELPER(spike_step)(CPURISCVState *env,
+                        target_ulong pc,
+                        uint32_t insn)
+{
+    static FILE *log;
+    static unsigned count, rd;
+    static uint64_t expected, prev_pc;
+
+    char line[256];
+    uint64_t ref_pc, value;
+    unsigned ref_insn, ref_rd;
+    int fields, end = 0;
+
+    if (!log) {
+        if (pc != 0x80000000) {
+            return;
+        }
+
+        log = fopen(getenv("SPIKE_TRACE"), "r");
+
+        if (!log) {
+            perror("SPIKE_TRACE");
+            exit(2);
+        }
+    }
+
+    if (count) {
+        uint64_t actual = env->gpr[rd];
+
+        if (actual != expected) {
+            fprintf(stderr,
+                    "FAIL pc=%#" PRIx64 " x%u Spike=%#" PRIx64
+                    " QEMU=%#" PRIx64 "\n",
+                    prev_pc, rd, expected, actual);
+            exit(1);
+        }
+
+        fprintf(stderr,
+                "OK pc=%#" PRIx64 " x%u=%#" PRIx64 "\n",
+                prev_pc, rd, actual);
+    }
+
+    do {
+        if (!fgets(line, sizeof(line), log)) {
+            fprintf(stderr, "Trace ended before done\n");
+            exit(2);
+        }
+
+        fields = sscanf(line,
+                        "core 0: 3 0x%" SCNx64 " (0x%x) %n",
+                        &ref_pc, &ref_insn, &end);
+
+        if (fields != 2 || !end) {
+            fprintf(stderr, "Invalid line: %s", line);
+            exit(2);
+        }
+    } while (!count && ref_pc < 0x80000000);
+
+    if (pc != ref_pc || insn != ref_insn) {
+        fprintf(stderr,
+                "FAIL Spike=%#" PRIx64 "/%08x QEMU=%#"
+                PRIx64 "/%08x\n",
+                ref_pc, ref_insn, (uint64_t)pc, insn);
+        exit(1);
+    }
+
+    if (insn == 0x0000006f && count) {
+        fprintf(stderr, "PASS: %u instructions\n", count);
+        exit(0);
+    }
+
+    rd = (insn >> 7) & 31;
+
+    if (((insn & 0x707f) != 0x13 &&
+         (insn & 0xfe00707f) != 0x33) ||
+        !rd ||
+        sscanf(line + end, "x%u 0x%" SCNx64, &ref_rd, &value) != 2 || ref_rd != rd) {
+
+        fprintf(stderr,
+                "Unsupported instruction or invalid rd: %s",
+                line);
+        exit(2);
+    }
+
+    prev_pc = pc;
+    expected = value;
+    count++;
+}

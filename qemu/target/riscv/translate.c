@@ -1226,6 +1226,27 @@ static void riscv_tr_translate_insn(DisasContextBase *dcbase, CPUState *cpu)
     uint16_t opcode16 = translator_lduw(env, &ctx->base, ctx->base.pc_next);
 
     ctx->ol = ctx->xl;
+
+    if (getenv("SPIKE_TRACE")) {
+        TCGv pc = tcg_temp_new();
+        uint32_t word = opcode16;
+
+        if (insn_len(opcode16) == 4) {
+            word |= (uint32_t)translator_lduw(
+                env, dcbase, dcbase->pc_next + 2
+            ) << 16;
+        }
+
+        gen_pc_plus_diff(pc, ctx, 0);
+
+        gen_helper_spike_step(
+            tcg_env,
+            pc,
+            tcg_constant_i32(word)
+        );
+    }
+
+
     decode_opc(env, ctx, opcode16);
     ctx->base.pc_next += ctx->cur_insn_len;
 

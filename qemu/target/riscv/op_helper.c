@@ -544,6 +544,21 @@ target_ulong helper_hyp_hlvx_wu(CPURISCVState *env, target_ulong addr)
 
 #endif /* !CONFIG_USER_ONLY */
 
+static bool spike_supported_insn(uint32_t insn)
+{
+    switch (insn & 0x7f) {
+    case 0x33:
+    case 0x13:
+    case 0x3b:
+    case 0x1b:
+    case 0x37:
+    case 0x17:
+        return true;
+    default:
+        return false;
+    }
+}
+
 void HELPER(spike_step)(CPURISCVState *env,
                         target_ulong pc,
                         uint32_t insn)
@@ -581,9 +596,11 @@ void HELPER(spike_step)(CPURISCVState *env,
             exit(1);
         }
 
-        fprintf(stderr,
-                "OK pc=%#" PRIx64 " x%u=%#" PRIx64 "\n",
-                prev_pc, rd, actual);
+        if (getenv("SPIKE_VERBOSE")) {
+            fprintf(stderr,
+                    "OK pc=%#" PRIx64 " x%u=%#" PRIx64 "\n",
+                    prev_pc, rd, actual);
+        }
     }
 
     do {
@@ -617,10 +634,11 @@ void HELPER(spike_step)(CPURISCVState *env,
 
     rd = (insn >> 7) & 31;
 
-    if (((insn & 0x707f) != 0x13 &&
-         (insn & 0xfe00707f) != 0x33) ||
+    if (!spike_supported_insn(insn) ||
         !rd ||
-        sscanf(line + end, "x%u 0x%" SCNx64, &ref_rd, &value) != 2 || ref_rd != rd) {
+        sscanf(line + end, "x%u 0x%" SCNx64,
+            &ref_rd, &value) != 2 ||
+        ref_rd != rd) {
 
         fprintf(stderr,
                 "Unsupported instruction or invalid rd: %s",

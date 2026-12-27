@@ -7,8 +7,12 @@
 
 static void gen_check(TCGv dst, TCGv src, TCGv arg1)
 {
+#ifdef XKGOST_USE_HELPERS
+    gen_helper_xcheck(dst, src, arg1);
+#else
     tcg_gen_shr_tl(dst, src, arg1);
     tcg_gen_andi_tl(dst, dst, 1);
+#endif
 }
 
 static bool trans_check(DisasContext *ctx, arg_check *a)

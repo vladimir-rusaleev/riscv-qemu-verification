@@ -1281,4 +1281,11 @@ DEF_HELPER_5(vsm4k_vi, void, ptr, ptr, i32, env, i32)
 DEF_HELPER_4(vsm4r_vv, void, ptr, ptr, env, i32)
 DEF_HELPER_4(vsm4r_vs, void, ptr, ptr, env, i32)
 
+#ifdef XKGOST_USE_HELPERS
+DEF_HELPER_FLAGS_2(xcheck, TCG_CALL_NO_RWG_SE, tl, tl, tl)
+DEF_HELPER_FLAGS_2(sbg64tau1, TCG_CALL_NO_RWG_SE, tl, tl, tl)
+DEF_HELPER_FLAGS_2(kuzn64esx, TCG_CALL_NO_RWG_SE, tl, tl, tl)
+DEF_HELPER_FLAGS_2(sbg64lin1, TCG_CALL_NO_RWG_SE, tl, tl, tl)
+#endif
+
 DEF_HELPER_3(spike_step, void, env, tl, i32)

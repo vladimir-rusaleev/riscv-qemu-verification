@@ -39,6 +39,73 @@ void helper_raise_exception(CPURISCVState *env, uint32_t exception)
     riscv_raise_exception(env, exception, 0);
 }
 
+#ifdef XKGOST_USE_HELPERS
+
+#include "xkgost_tables.h"
+
+target_ulong helper_xcheck(target_ulong src, target_ulong bit)
+{
+    return (src >> bit) & 1;
+}
+
+
+target_ulong helper_sbg64tau1(target_ulong a, target_ulong b)
+{
+    uint64_t res = 0;
+
+#ifdef XKGOST_UNROLL_L
+#pragma GCC unroll 4
+#endif
+    for (unsigned i = 0; i < 4; i++) {
+        uint64_t x = (a >> (8 * i)) & 0xff;
+        uint64_t y = (b >> (8 * i)) & 0xff;
+
+        res |= x << (16 * i);
+        res |= y << (16 * i + 8);
+    }
+
+    return res;
+}
+
+
+target_ulong helper_kuzn64esx(target_ulong a, target_ulong b)
+{
+    uint64_t mixed = a ^ b;
+    uint64_t res = 0;
+
+#ifdef XKGOST_UNROLL_L
+#pragma GCC unroll 8
+#endif
+    for (unsigned shift = 0; shift < 64; shift += 8) {
+        uint8_t index = mixed >> shift;
+
+        res |= (uint64_t)xkgost_sbox[index] << shift;
+    }
+
+    return res;
+}
+
+
+target_ulong helper_sbg64lin1(target_ulong a, target_ulong b)
+{
+    uint64_t src = helper_sbg64tau1(a, b);
+    uint64_t res = 0;
+
+#ifdef XKGOST_UNROLL_L
+#pragma GCC unroll 64
+#endif
+
+    for (unsigned row = 0; row < 64; row++) {
+        uint64_t bit = (src >> (63 - row)) & 1;
+
+        res ^= (0 - bit) & xkgost_l_rows[row];
+    }
+
+    return res;
+}
+
+#endif
+
 target_ulong helper_csrr(CPURISCVState *env, int csr)
 {
     /*
